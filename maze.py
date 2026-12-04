@@ -216,7 +216,10 @@ def relaunch_fullscreen():
         return False
     if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
         return False
-    cmd = [sys.executable, os.path.abspath(__file__)] + sys.argv[1:] + ["--ici"]   # --ici : la nouvelle fenêtre ne se relance pas
+    me = globals().get("__file__")
+    if not me or not os.path.isfile(me):       # lancé via « curl ... | python3 » : pas de fichier à relancer
+        return False
+    cmd = [sys.executable, os.path.abspath(me)] + sys.argv[1:] + ["--ici"]   # --ici : la nouvelle fenêtre ne se relance pas
     terms = [
         ("ptyxis", ["ptyxis", "--new-window", "--fullscreen", "--"]),
         ("gnome-terminal", ["gnome-terminal", "--full-screen", "--"]),
@@ -241,7 +244,7 @@ def main_terminal(scale):
         return
     fd = sys.stdin.fileno()
     if not os.isatty(fd):
-        sys.exit("Il faut lancer ça dans un terminal.")
+        sys.exit("SDL3 introuvable et pas de terminal : télécharge maze.py puis lance  python3 maze.py")
     for sig in (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP):
         signal.signal(sig, signal.SIG_IGN)
     def bye(*a):
