@@ -104,7 +104,7 @@ def generate(gw, gh):
 
 class MobileExit:
     """Option tirée au hasard (1 partie sur 3, ou toujours avec --mobile) : la sortie n'est plus
-    au bord mais n'importe où dans le labyrinthe, et elle se téléporte toutes les 6 à 12 s."""
+    au bord mais n'importe où dans le labyrinthe, et elle se téléporte toutes les 15 à 25 s."""
 
     def setup_exit(self):
         self.mobile = "--mobile" in sys.argv or ("--fixe" not in sys.argv and random.random() < 1 / 3)
@@ -112,7 +112,7 @@ class MobileExit:
             x, y = self.exit
             self.g[y][x] = True                # on referme la porte du bord
             self.exit = self.pick_exit(self.start)
-            self.next_move = time.time() + random.uniform(6, 12)
+            self.next_move = time.time() + random.uniform(15, 25)
 
     def pick_exit(self, player):
         far = (self.gw + self.gh) // 4         # jamais juste à côté du joueur
@@ -125,7 +125,7 @@ class MobileExit:
         if not self.mobile or time.time() < self.next_move:
             return None
         old, self.exit = self.exit, self.pick_exit(player)
-        self.next_move = time.time() + random.uniform(6, 12)
+        self.next_move = time.time() + random.uniform(15, 25)
         return old
 
     def label(self):
