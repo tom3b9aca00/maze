@@ -12,6 +12,8 @@
 Usage :
   python3 maze.py               # couloirs fins (le plus dur)
   python3 maze.py 2             # couloirs 2x plus larges (plus facile)
+  python3 maze.py --mobile      # toujours la sortie mobile (sinon : 1 partie sur 3)
+  python3 maze.py --fixe        # jamais la sortie mobile
   python3 maze.py --terminal    # ancienne version dans le terminal (si SDL3 n'est pas là)
   python3 maze.py --restaurer   # remet les raccourcis si jamais ils sont restés coupés
 """
@@ -100,11 +102,43 @@ def generate(gw, gh):
     return g, start, exit_, style
 
 
+class MobileExit:
+    """Option tirée au hasard (1 partie sur 3, ou toujours avec --mobile) : la sortie n'est plus
+    au bord mais n'importe où dans le labyrinthe, et elle se téléporte toutes les 6 à 12 s."""
+
+    def setup_exit(self):
+        self.mobile = "--mobile" in sys.argv or ("--fixe" not in sys.argv and random.random() < 1 / 3)
+        if self.mobile:
+            x, y = self.exit
+            self.g[y][x] = True                # on referme la porte du bord
+            self.exit = self.pick_exit(self.start)
+            self.next_move = time.time() + random.uniform(6, 12)
+
+    def pick_exit(self, player):
+        far = (self.gw + self.gh) // 4         # jamais juste à côté du joueur
+        cells = [(x, y) for y in range(1, self.gh - 1, 2) for x in range(1, self.gw - 1, 2)
+                 if (x, y) != self.exit and abs(x - player[0]) + abs(y - player[1]) >= far]
+        return random.choice(cells or [(x, y) for y in range(1, self.gh - 1, 2) for x in range(1, self.gw - 1, 2)])
+
+    def exit_tick(self, player):
+        """Déplace la sortie si c'est l'heure. Renvoie l'ancienne case, ou None."""
+        if not self.mobile or time.time() < self.next_move:
+            return None
+        old, self.exit = self.exit, self.pick_exit(player)
+        self.next_move = time.time() + random.uniform(6, 12)
+        return old
+
+    def label(self):
+        if not self.mobile:
+            return self.style
+        return "%s + sortie mobile : bouge dans %d s" % (self.style, max(0, self.next_move - time.time()) + 1)
+
+
 def odd(n):
     return max(n - (1 - n % 2), 5)
 
 
-class Maze:
+class Maze(MobileExit):
     def __init__(self, scale):
         self.s = max(1, scale)
         self.build()
@@ -120,6 +154,7 @@ class Maze:
         self.ox = (cols - self.gw * 2 * s) // 2
         self.oy = 1 + (rows - 1 - self.gh * s) // 2
         self.g, self.start, self.exit, self.style = generate(self.gw, self.gh)
+        self.setup_exit()
         self.p = self.start
         self.t0 = time.time()
 
@@ -142,7 +177,7 @@ class Maze:
         return "".join(out)
 
     def status(self):
-        msg = " Pour quitter : sors du labyrinthe (case blanche) avec la souris.   [%s]   %ds " % (self.style, time.time() - self.t0)
+        msg = " Pour quitter : sors du labyrinthe (case blanche) avec la souris.   [%s]   %ds " % (self.label(), time.time() - self.t0)
         return "\x1b[1;1H\x1b[0m\x1b[38;2;40;200;90m\x1b[2K" + msg
 
     def follow(self, tx, ty):
@@ -321,7 +356,10 @@ def main_terminal(scale):
                     w(m.follow(*m.mouse_to_grid(*pos)))
                     if m.p == m.exit:
                         break
-            if time.time() - last_tick >= 1:
+            old = m.exit_tick(m.p)
+            if old:
+                w(m.cell(*old, FLOOR) + m.cell(*m.exit, EXIT))
+            if time.time() - last_tick >= 1 or old:
                 last_tick = time.time()
                 w(m.status())
             sys.stdout.flush()
@@ -386,13 +424,14 @@ EV_MOTION, EV_FOCUS_LOST = 0x400, 0x20F
 BAR = 34                                       # bandeau du haut, en pixels
 
 
-class Game:
+class Game(MobileExit):
     def __init__(self, scale, w, h):
         self.c = c = 26 * scale                # taille d'une case en pixels
         self.gw, self.gh = odd(w // c), odd((h - BAR) // c)
         self.ox = (w - self.gw * c) // 2
         self.oy = BAR + (h - BAR - self.gh * c) // 2
         self.g, self.start, self.exit, self.style = generate(self.gw, self.gh)
+        self.setup_exit()
         self.size = c * 0.55                   # le carré jaune est plus petit qu'un couloir
         self.x = self.start[0] * c + (c - self.size) / 2
         self.y = self.start[1] * c + (c - self.size) / 2
@@ -410,6 +449,9 @@ class Game:
                     return True
         return False
 
+    def player_cell(self):
+        return int((self.x + self.size / 2) // self.c), int((self.y + self.size / 2) // self.c)
+
     def move(self, dx, dy):
         n = max(1, math.ceil(max(abs(dx), abs(dy)) / (self.c * 0.2)))
         for _ in range(n):                     # petits pas, x puis y : on glisse le long des murs
@@ -417,7 +459,7 @@ class Game:
                 self.x += dx / n
             if not self.blocked(self.x, self.y + dy / n):
                 self.y += dy / n
-            cell = (int((self.x + self.size / 2) // self.c), int((self.y + self.size / 2) // self.c))
+            cell = self.player_cell()
             self.trail.add(cell)
             if cell == self.exit:
                 return True
@@ -467,8 +509,10 @@ def main_sdl(L, scale):
                 elif etype == EV_FOCUS_LOST:
                     L.SDL_RaiseWindow(win)
                 # tout le reste (fermeture, clavier...) est ignoré
-            if game and won is None and (dx or dy) and game.move(dx, dy):
-                won = time.time()
+            if game and won is None:
+                game.exit_tick(game.player_cell())
+                if (dx or dy) and game.move(dx, dy):
+                    won = time.time()
 
             color(FLOOR)
             L.SDL_RenderClear(ren)
@@ -477,13 +521,15 @@ def main_sdl(L, scale):
                 for (x, y) in game.trail:
                     rect(game.ox + x * c, game.oy + y * c, c, c, TRAIL)
                 rect(game.ox + game.start[0] * c, game.oy + game.start[1] * c, c, c, START)
-                rect(game.ox + game.exit[0] * c, game.oy + game.exit[1] * c, c, c, EXIT)
+                blink = game.mobile and not won and game.next_move - time.time() < 2 and int(time.time() * 6) % 2
+                if not blink:                  # la sortie clignote 2 s avant de bouger
+                    rect(game.ox + game.exit[0] * c, game.oy + game.exit[1] * c, c, c, EXIT)
                 color(WALL)
                 L.SDL_RenderFillRects(ren, game.wall_arr, len(game.walls))
                 rect(game.ox + game.x, game.oy + game.y, game.size, game.size, PLAYER)
                 t = (won or time.time()) - game.t0
-                text(16, 9, "Pour quitter : sors du labyrinthe (case blanche) avec la souris."
-                     "      [%s]      %d s" % (game.style, t), 2, WALL)
+                bar = "Pour quitter : sors du labyrinthe (case blanche).    [%s]    %d s" % (game.label(), t)
+                text(16, 9, bar, min(2, (size[0] - 32) / (8 * len(bar))), WALL)
                 if won:
                     msg = "Bravo, tu es sorti du labyrinthe !  (%d s)" % t
                     bw, bh = len(msg) * 24 + 80, 110
