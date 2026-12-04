@@ -17,6 +17,7 @@ Couloirs plus larges (plus facile) : `curl -sL is.gd/mzz42|python - 2`
 
 ## Ce que ça fait
 
+- dès le lancement, le terminal est effacé (historique de défilement compris) : la commande n'est plus visible ;
 - fenêtre plein écran (SDL3), pointeur bloqué et caché, fermeture de la fenêtre ignorée ;
 - pendant la partie, les raccourcis GNOME (Alt+Tab, Super, Alt+F4...) et Ptyxis sont coupés,
   puis remis exactement comme avant à la fin (sauvegarde dans `~/.cache/maze-raccourcis.json`) ;

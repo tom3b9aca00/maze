@@ -588,11 +588,25 @@ def main_sdl(L, scale):
         L.SDL_Quit()
 
 
+def clear_terminal():
+    """Efface le terminal qui a lancé le jeu, historique de défilement compris :
+    la commande de lancement n'est plus visible, donc plus copiable."""
+    for f in (sys.stdout, sys.stderr):
+        try:
+            if f.isatty():
+                f.write("\x1b[H\x1b[2J\x1b[3J")   # curseur en haut, écran effacé, défilement effacé
+                f.flush()
+                return
+        except (OSError, ValueError):
+            pass
+
+
 def main():
     if "--restaurer" in sys.argv:
         restore_shortcuts()
         print("Raccourcis remis.")
         return
+    clear_terminal()
     scale = next((int(a) for a in sys.argv[1:] if a.isdigit()), 1)
     L = None if "--terminal" in sys.argv else load_sdl()
     if L is None:
