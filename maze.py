@@ -12,8 +12,7 @@
 Usage :
   python3 maze.py               # couloirs fins (le plus dur)
   python3 maze.py 2             # couloirs 2x plus larges (plus facile)
-  python3 maze.py --mobile      # toujours la sortie mobile (sinon : 1 partie sur 3)
-  python3 maze.py --fixe        # jamais la sortie mobile
+  python3 maze.py --sans-troll  # pas de labyrinthe renversé si on sort en moins de 30 s
   python3 maze.py --terminal    # ancienne version dans le terminal (si SDL3 n'est pas là)
   python3 maze.py --restaurer   # remet les raccourcis si jamais ils sont restés coupés
 """
@@ -55,7 +54,7 @@ STYLES = {   # nom -> (probabilité de prendre la dernière case ajoutée, part 
 
 def generate(gw, gh):
     """Grille gw x gh (impairs) : True = mur. Style tiré au hasard (« growing tree »),
-    entrée et sortie au hasard sur deux bords opposés."""
+    entrée en haut à gauche, sortie en bas à droite."""
     style = random.choice(list(STYLES))
     newest, braid = STYLES[style]
     g = [[True] * gw for _ in range(gh)]
@@ -85,60 +84,48 @@ def generate(gw, gh):
                     wx, wy = random.choice(walls)
                     g[wy][wx] = False
 
-    def door(side):                            # une case du bord, en face d'une case du labyrinthe
-        if side == "gauche":
-            return 0, random.randrange(1, gh - 1, 2)
-        if side == "droite":
-            return gw - 1, random.randrange(1, gh - 1, 2)
-        if side == "haut":
-            return random.randrange(1, gw - 1, 2), 0
-        return random.randrange(1, gw - 1, 2), gh - 1
-
-    a = random.choice(["gauche", "droite", "haut", "bas"])
-    b = {"gauche": "droite", "droite": "gauche", "haut": "bas", "bas": "haut"}[a]
-    start, exit_ = door(a), door(b)
+    start, exit_ = (0, 1), (gw - 1, gh - 2)    # toujours : entrée en haut à gauche, sortie en bas à droite
     for x, y in (start, exit_):
         g[y][x] = False
     return g, start, exit_, style
 
 
-class MobileExit:
-    """Option tirée au hasard (1 partie sur 3, ou toujours avec --mobile) : la sortie n'est plus
-    au bord mais n'importe où dans le labyrinthe, et elle se téléporte toutes les 15 à 25 s."""
+TROLL_DELAY = 30                               # sorti en moins de 30 s ? -> labyrinthe renversé
+TROLLS = [
+    ("Moins de 30 s ?! Tu triches, c'est sur.", "Allez, on renverse tout. Et la souris aussi :)"),
+    ("Trop facile ? Bon, d'accord...", "Labyrinthe a l'envers, souris a l'envers. Amuse-toi bien !"),
+    ("Hop hop hop, pas si vite !", "Haut = bas, gauche = droite. Bonne chance :)"),
+    ("Bravo champion ! ...ou pas.", "Le vrai labyrinthe commence maintenant. Souris inversee !"),
+]
 
-    def setup_exit(self):
-        self.mobile = "--mobile" in sys.argv or ("--fixe" not in sys.argv and random.random() < 1 / 3)
-        if self.mobile:
-            x, y = self.exit
-            self.g[y][x] = True                # on referme la porte du bord
-            self.exit = self.pick_exit(self.start)
-            self.next_move = time.time() + random.uniform(15, 25)
 
-    def pick_exit(self, player):
-        far = (self.gw + self.gh) // 4         # jamais juste à côté du joueur
-        cells = [(x, y) for y in range(1, self.gh - 1, 2) for x in range(1, self.gw - 1, 2)
-                 if (x, y) != self.exit and abs(x - player[0]) + abs(y - player[1]) >= far]
-        return random.choice(cells or [(x, y) for y in range(1, self.gh - 1, 2) for x in range(1, self.gw - 1, 2)])
+class Troll:
+    """Commun aux deux versions : le troll (labyrinthe renversé + souris inversée si on sort trop vite)."""
 
-    def exit_tick(self, player):
-        """Déplace la sortie si c'est l'heure. Renvoie l'ancienne case, ou None."""
-        if not self.mobile or time.time() < self.next_move:
-            return None
-        old, self.exit = self.exit, self.pick_exit(player)
-        self.next_move = time.time() + random.uniform(15, 25)
-        return old
+    def setup_troll(self):
+        self.inverse = False                   # souris inversée (après le troll)
+        self.troll_ok = "--sans-troll" not in sys.argv
 
     def label(self):
-        if not self.mobile:
-            return self.style
-        return "%s + sortie mobile : bouge dans %d s" % (self.style, max(0, self.next_move - time.time()) + 1)
+        return ("SOURIS INVERSEE - " + self.style) if self.inverse else self.style
+
+    def should_troll(self):
+        """Sorti trop vite (et pas encore trollé) ?"""
+        return self.troll_ok and not self.inverse and time.time() - self.t0 < TROLL_DELAY
+
+    def renverser(self):
+        """Tourne le labyrinthe de 180° (entrée et sortie comprises) et inverse la souris."""
+        W, H = self.gw - 1, self.gh - 1
+        self.g = [row[::-1] for row in self.g[::-1]]
+        self.start, self.exit = (W - self.start[0], H - self.start[1]), (W - self.exit[0], H - self.exit[1])
+        self.inverse = True
 
 
 def odd(n):
     return max(n - (1 - n % 2), 5)
 
 
-class Maze(MobileExit):
+class Maze(Troll):
     def __init__(self, scale):
         self.s = max(1, scale)
         self.build()
@@ -154,7 +141,7 @@ class Maze(MobileExit):
         self.ox = (cols - self.gw * 2 * s) // 2
         self.oy = 1 + (rows - 1 - self.gh * s) // 2
         self.g, self.start, self.exit, self.style = generate(self.gw, self.gh)
-        self.setup_exit()
+        self.setup_troll()
         self.p = self.start
         self.t0 = time.time()
 
@@ -208,7 +195,14 @@ class Maze(MobileExit):
         s = self.s
         gx = (mx - 1 - self.ox) // (2 * s)
         gy = (my - 1 - self.oy) // s
-        return min(max(gx, 0), self.gw - 1), min(max(gy, 0), self.gh - 1)
+        gx, gy = min(max(gx, 0), self.gw - 1), min(max(gy, 0), self.gh - 1)
+        if self.inverse:                       # souris en haut -> on vise en bas, etc.
+            gx, gy = self.gw - 1 - gx, self.gh - 1 - gy
+        return gx, gy
+
+    def renverser(self):
+        super().renverser()
+        self.p = self.start
 
 
 # ---- [raccourcis] ------------------------------------------------------------------------------
@@ -355,11 +349,22 @@ def main_terminal(scale):
                 if pos:
                     w(m.follow(*m.mouse_to_grid(*pos)))
                     if m.p == m.exit:
-                        break
-            old = m.exit_tick(m.p)
-            if old:
-                w(m.cell(*old, FLOOR) + m.cell(*m.exit, EXIT))
-            if time.time() - last_tick >= 1 or old:
+                        if not m.should_troll():
+                            break
+                        cols, rows = os.get_terminal_size()
+                        lines = [""] + ["   %s   " % l for l in random.choice(TROLLS)] + [""]
+                        wd = max(len(l) for l in lines)
+                        y0 = rows // 2 - len(lines) // 2
+                        for i, l in enumerate(lines):
+                            w("\x1b[%d;%dH\x1b[0m\x1b[48;2;220;40;40m\x1b[38;2;255;255;255m\x1b[1m%s"
+                              % (y0 + i, (cols - wd) // 2 + 1, l.center(wd)))
+                        sys.stdout.flush()
+                        time.sleep(3.5)
+                        termios.tcflush(fd, termios.TCIFLUSH)
+                        buf = b""
+                        m.renverser()
+                        w(m.draw_all())
+            if time.time() - last_tick >= 1:
                 last_tick = time.time()
                 w(m.status())
             sys.stdout.flush()
@@ -424,14 +429,14 @@ EV_MOTION, EV_FOCUS_LOST = 0x400, 0x20F
 BAR = 34                                       # bandeau du haut, en pixels
 
 
-class Game(MobileExit):
+class Game(Troll):
     def __init__(self, scale, w, h):
         self.c = c = 26 * scale                # taille d'une case en pixels
         self.gw, self.gh = odd(w // c), odd((h - BAR) // c)
         self.ox = (w - self.gw * c) // 2
         self.oy = BAR + (h - BAR - self.gh * c) // 2
         self.g, self.start, self.exit, self.style = generate(self.gw, self.gh)
-        self.setup_exit()
+        self.setup_troll()
         self.size = c * 0.55                   # le carré jaune est plus petit qu'un couloir
         self.x = self.start[0] * c + (c - self.size) / 2
         self.y = self.start[1] * c + (c - self.size) / 2
@@ -440,6 +445,16 @@ class Game(MobileExit):
                       for y in range(self.gh) for x in range(self.gw) if self.g[y][x]]
         self.wall_arr = (FRect * len(self.walls))(*self.walls)
         self.t0 = time.time()
+
+    def renverser(self):
+        super().renverser()
+        c = self.c
+        self.x = self.start[0] * c + (c - self.size) / 2
+        self.y = self.start[1] * c + (c - self.size) / 2
+        self.trail = {self.start}
+        self.walls = [FRect(self.ox + x * c, self.oy + y * c, c, c)
+                      for y in range(self.gh) for x in range(self.gw) if self.g[y][x]]
+        self.wall_arr = (FRect * len(self.walls))(*self.walls)
 
     def blocked(self, x, y):
         c, sz = self.c, self.size - 0.01
@@ -479,6 +494,7 @@ def main_sdl(L, scale):
     ev = ctypes.create_string_buffer(128)
     W, H = ctypes.c_int(), ctypes.c_int()
     game, size, won = None, None, None
+    troll, troll_msg = None, None              # moment où on s'est fait troller, et le message
 
     def color(c, a=255):
         L.SDL_SetRenderDrawColor(ren, c[0], c[1], c[2], a)
@@ -509,10 +525,17 @@ def main_sdl(L, scale):
                 elif etype == EV_FOCUS_LOST:
                     L.SDL_RaiseWindow(win)
                 # tout le reste (fermeture, clavier...) est ignoré
-            if game and won is None:
-                game.exit_tick(game.player_cell())
+            if troll and time.time() - troll > 3.5:
+                troll = None
+                game.renverser()
+            if game and won is None and troll is None:
+                if game.inverse:
+                    dx, dy = -dx, -dy
                 if (dx or dy) and game.move(dx, dy):
-                    won = time.time()
+                    if game.should_troll():
+                        troll, troll_msg = time.time(), random.choice(TROLLS)
+                    else:
+                        won = time.time()
 
             color(FLOOR)
             L.SDL_RenderClear(ren)
@@ -521,9 +544,7 @@ def main_sdl(L, scale):
                 for (x, y) in game.trail:
                     rect(game.ox + x * c, game.oy + y * c, c, c, TRAIL)
                 rect(game.ox + game.start[0] * c, game.oy + game.start[1] * c, c, c, START)
-                blink = game.mobile and not won and game.next_move - time.time() < 2 and int(time.time() * 6) % 2
-                if not blink:                  # la sortie clignote 2 s avant de bouger
-                    rect(game.ox + game.exit[0] * c, game.oy + game.exit[1] * c, c, c, EXIT)
+                rect(game.ox + game.exit[0] * c, game.oy + game.exit[1] * c, c, c, EXIT)
                 color(WALL)
                 L.SDL_RenderFillRects(ren, game.wall_arr, len(game.walls))
                 rect(game.ox + game.x, game.oy + game.y, game.size, game.size, PLAYER)
@@ -536,6 +557,16 @@ def main_sdl(L, scale):
                     bx, by = (size[0] - bw) / 2, (size[1] - bh) / 2
                     rect(bx, by, bw, bh, PLAYER)
                     text(bx + 40, by + 43, msg, 3, (0, 0, 0))
+                if troll:
+                    ts = min(3, (size[0] - 120) / (8 * max(len(l) for l in troll_msg)))
+                    bw = max(len(l) for l in troll_msg) * 8 * ts + 80
+                    bh = 16 * ts * 2 + 70
+                    bx, by = (size[0] - bw) / 2, (size[1] - bh) / 2
+                    shake = 6 * math.sin(time.time() * 40) if time.time() - troll < 0.6 else 0
+                    rect(bx + shake, by, bw, bh, (220, 40, 40))
+                    for i, l in enumerate(troll_msg):
+                        lx = bx + shake + (bw - len(l) * 8 * ts) / 2
+                        text(lx, by + 30 + i * 16 * ts, l, ts, (255, 255, 255))
             L.SDL_RenderPresent(ren)
             if won and time.time() - won > 2.5:
                 return
