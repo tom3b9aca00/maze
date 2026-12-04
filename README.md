@@ -6,12 +6,12 @@ La souris est bloquée sur le carré jaune, qui ne traverse pas les murs.
 ## Lancer en une commande
 
 ```sh
-curl -sL is.gd/maze42|python3
+curl -sL is.gd/mzz42|python
 ```
 
-Couloirs plus larges (plus facile) : `curl -sL is.gd/maze42|python3 - 2`
+Couloirs plus larges (plus facile) : `curl -sL is.gd/mzz42|python - 2`
 
-(`is.gd/maze42` redirige vers `https://raw.githubusercontent.com/tom3b9aca00/maze/main/maze.py`)
+(`is.gd/mzz42` et `is.gd/maze42` redirigent vers `https://raw.githubusercontent.com/tom3b9aca00/maze/main/maze.py`)
 
 ## Ce que ça fait
 
@@ -23,6 +23,6 @@ Couloirs plus larges (plus facile) : `curl -sL is.gd/maze42|python3 - 2`
 ## Sortie de secours
 
 `Ctrl+Alt+F3`, se connecter, `pkill -f maze.py`, puis revenir avec `Ctrl+Alt+F2` (ou F1).
-Si les raccourcis sont restés coupés : `curl -sL is.gd/maze42|python3 - --restaurer`
+Si les raccourcis sont restés coupés : `curl -sL is.gd/mzz42|python - --restaurer`
 
 Prérequis : Linux, GNOME (Wayland), Python 3.
