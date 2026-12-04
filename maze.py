@@ -43,26 +43,61 @@ def bg(c):
     return "\x1b[48;2;%d;%d;%dm" % c
 
 
+STYLES = {   # nom -> (probabilité de prendre la dernière case ajoutée, part des culs-de-sac rouverts)
+    "longs couloirs": (1.0, 0.0),             # backtracker : un grand chemin sinueux
+    "embranchements": (0.0, 0.0),             # Prim : plein de petites branches et de culs-de-sac
+    "mixte": (0.6, 0.0),
+    "avec boucles": (1.0, 0.3),               # plusieurs chemins possibles, on peut tourner en rond
+}
+
+
 def generate(gw, gh):
-    """Grille gw x gh (impairs) : True = mur. Backtracker récursif, entrée à gauche, sortie à droite."""
+    """Grille gw x gh (impairs) : True = mur. Style tiré au hasard (« growing tree »),
+    entrée et sortie au hasard sur deux bords opposés."""
+    style = random.choice(list(STYLES))
+    newest, braid = STYLES[style]
     g = [[True] * gw for _ in range(gh)]
-    stack = [(1, 1)]
-    g[1][1] = False
-    while stack:
-        x, y = stack[-1]
-        nb = [(x + dx, y + dy, dx, dy) for dx, dy in ((2, 0), (-2, 0), (0, 2), (0, -2))
+    x0, y0 = random.randrange(1, gw, 2), random.randrange(1, gh, 2)
+    g[y0][x0] = False
+    active = [(x0, y0)]
+    dirs = ((2, 0), (-2, 0), (0, 2), (0, -2))
+    while active:
+        i = len(active) - 1 if random.random() < newest else random.randrange(len(active))
+        x, y = active[i]
+        nb = [(x + dx, y + dy, dx, dy) for dx, dy in dirs
               if 0 < x + dx < gw - 1 and 0 < y + dy < gh - 1 and g[y + dy][x + dx]]
         if not nb:
-            stack.pop()
+            active[i] = active[-1]
+            active.pop()
             continue
         nx, ny, dx, dy = random.choice(nb)
         g[y + dy // 2][x + dx // 2] = False
         g[ny][nx] = False
-        stack.append((nx, ny))
-    start, exit_ = (0, 1), (gw - 1, gh - 2)
+        active.append((nx, ny))
+    if braid:                                  # rouvre une partie des culs-de-sac -> boucles
+        for y in range(1, gh - 1, 2):
+            for x in range(1, gw - 1, 2):
+                walls = [(x + dx // 2, y + dy // 2) for dx, dy in dirs
+                         if 0 < x + dx < gw - 1 and 0 < y + dy < gh - 1 and g[y + dy // 2][x + dx // 2]]
+                if len(walls) == 3 and random.random() < braid:
+                    wx, wy = random.choice(walls)
+                    g[wy][wx] = False
+
+    def door(side):                            # une case du bord, en face d'une case du labyrinthe
+        if side == "gauche":
+            return 0, random.randrange(1, gh - 1, 2)
+        if side == "droite":
+            return gw - 1, random.randrange(1, gh - 1, 2)
+        if side == "haut":
+            return random.randrange(1, gw - 1, 2), 0
+        return random.randrange(1, gw - 1, 2), gh - 1
+
+    a = random.choice(["gauche", "droite", "haut", "bas"])
+    b = {"gauche": "droite", "droite": "gauche", "haut": "bas", "bas": "haut"}[a]
+    start, exit_ = door(a), door(b)
     for x, y in (start, exit_):
         g[y][x] = False
-    return g, start, exit_
+    return g, start, exit_, style
 
 
 def odd(n):
@@ -84,7 +119,7 @@ class Maze:
         self.gw, self.gh = max(gw, 5), max(gh, 5)
         self.ox = (cols - self.gw * 2 * s) // 2
         self.oy = 1 + (rows - 1 - self.gh * s) // 2
-        self.g, self.start, self.exit = generate(self.gw, self.gh)
+        self.g, self.start, self.exit, self.style = generate(self.gw, self.gh)
         self.p = self.start
         self.t0 = time.time()
 
@@ -107,7 +142,7 @@ class Maze:
         return "".join(out)
 
     def status(self):
-        msg = " Pour quitter : sors du labyrinthe (blanc, à droite) avec la souris.   %ds " % (time.time() - self.t0)
+        msg = " Pour quitter : sors du labyrinthe (case blanche) avec la souris.   [%s]   %ds " % (self.style, time.time() - self.t0)
         return "\x1b[1;1H\x1b[0m\x1b[38;2;40;200;90m\x1b[2K" + msg
 
     def follow(self, tx, ty):
@@ -357,7 +392,7 @@ class Game:
         self.gw, self.gh = odd(w // c), odd((h - BAR) // c)
         self.ox = (w - self.gw * c) // 2
         self.oy = BAR + (h - BAR - self.gh * c) // 2
-        self.g, self.start, self.exit = generate(self.gw, self.gh)
+        self.g, self.start, self.exit, self.style = generate(self.gw, self.gh)
         self.size = c * 0.55                   # le carré jaune est plus petit qu'un couloir
         self.x = self.start[0] * c + (c - self.size) / 2
         self.y = self.start[1] * c + (c - self.size) / 2
@@ -447,8 +482,8 @@ def main_sdl(L, scale):
                 L.SDL_RenderFillRects(ren, game.wall_arr, len(game.walls))
                 rect(game.ox + game.x, game.oy + game.y, game.size, game.size, PLAYER)
                 t = (won or time.time()) - game.t0
-                text(16, 9, "Pour quitter : sors du labyrinthe (case blanche, a droite) avec la souris."
-                     "      %d s" % t, 2, WALL)
+                text(16, 9, "Pour quitter : sors du labyrinthe (case blanche) avec la souris."
+                     "      [%s]      %d s" % (game.style, t), 2, WALL)
                 if won:
                     msg = "Bravo, tu es sorti du labyrinthe !  (%d s)" % t
                     bw, bh = len(msg) * 24 + 80, 110

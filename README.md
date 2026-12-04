@@ -2,6 +2,7 @@
 
 Labyrinthe plein écran : **la seule façon de quitter l'écran est de sortir du labyrinthe.**
 La souris est bloquée sur le carré jaune, qui ne traverse pas les murs.
+Chaque partie est différente : style de labyrinthe (longs couloirs, embranchements, mixte, avec boucles), entrée et sortie tirés au hasard.
 
 ## Lancer en une commande
 
