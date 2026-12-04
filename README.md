@@ -6,7 +6,7 @@ La souris est bloquée sur le carré jaune, qui ne traverse pas les murs.
 ## Lancer en une commande
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/GITHUB_USER/maze/main/maze.py -o /tmp/maze.py && python3 /tmp/maze.py
+curl -fsSL https://raw.githubusercontent.com/tom3b9aca00/maze/main/maze.py -o /tmp/maze.py && python3 /tmp/maze.py
 ```
 
 Couloirs plus larges (plus facile) : ajoute ` 2` à la fin.
