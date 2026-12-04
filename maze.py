@@ -54,7 +54,7 @@ STYLES = {   # nom -> (probabilité de prendre la dernière case ajoutée, part 
 
 def generate(gw, gh):
     """Grille gw x gh (impairs) : True = mur. Style tiré au hasard (« growing tree »),
-    entrée en haut à gauche, sortie en bas à droite."""
+    entrée et sortie au hasard sur deux bords opposés."""
     style = random.choice(list(STYLES))
     newest, braid = STYLES[style]
     g = [[True] * gw for _ in range(gh)]
@@ -84,7 +84,18 @@ def generate(gw, gh):
                     wx, wy = random.choice(walls)
                     g[wy][wx] = False
 
-    start, exit_ = (0, 1), (gw - 1, gh - 2)    # toujours : entrée en haut à gauche, sortie en bas à droite
+    def door(side):                            # une case du bord, en face d'une case du labyrinthe
+        if side == "gauche":
+            return 0, random.randrange(1, gh - 1, 2)
+        if side == "droite":
+            return gw - 1, random.randrange(1, gh - 1, 2)
+        if side == "haut":
+            return random.randrange(1, gw - 1, 2), 0
+        return random.randrange(1, gw - 1, 2), gh - 1
+
+    a = random.choice(["gauche", "droite", "haut", "bas"])
+    b = {"gauche": "droite", "droite": "gauche", "haut": "bas", "bas": "haut"}[a]
+    start, exit_ = door(a), door(b)
     for x, y in (start, exit_):
         g[y][x] = False
     return g, start, exit_, style

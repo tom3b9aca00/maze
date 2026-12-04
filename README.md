@@ -2,7 +2,7 @@
 
 Labyrinthe plein écran : **la seule façon de quitter l'écran est de sortir du labyrinthe.**
 La souris est bloquée sur le carré jaune, qui ne traverse pas les murs.
-Chaque partie est différente : style de labyrinthe (longs couloirs, embranchements, mixte, avec boucles), entrée toujours en haut à gauche, sortie toujours en bas à droite.
+Chaque partie est différente : style de labyrinthe (longs couloirs, embranchements, mixte, avec boucles), entrée et sortie tirées au hasard (sur deux bords opposés).
 Si tu sors **en moins de 30 s**, le jeu te troll : le labyrinthe est **renversé** (tourné de 180°) et la **souris est inversée** (haut = bas, gauche = droite). Il faut le refaire ! (désactiver : `--sans-troll`)
 
 ## Lancer en une commande
